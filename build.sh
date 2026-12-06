@@ -4,7 +4,7 @@ set -e
 EXT="${1:-../sinif-paneli}"
 cd "$(dirname "$0")"
 mkdir -p shared/books fonts icons
-for f in creatures.js lore.js shopdata.js shopmore.js shopart.js portalkit.js books.js speak.js speak.css; do cp "$EXT/$f" shared/; done
+for f in badges.js creatures.js lore.js shopdata.js shopmore.js shopart.js portalkit.js books.js speak.js speak.css; do cp "$EXT/$f" shared/; done
 cp "$EXT"/books/*.js shared/books/
 cp "$EXT/voicekey.js" "$EXT/voice.js" .        # the recorded voice: source in the extension (the boards use it too)
 cp "$EXT"/fonts/*.woff2 fonts/

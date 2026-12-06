@@ -361,3 +361,28 @@ dialog.sheet::backdrop { background: rgba(3, 5, 16, 0.7); backdrop-filter: blur(
 .brand-school { margin: 2px 0 0; font-size: 0.8rem; color: var(--muted); }
 .credit { margin: 22px 0 0; text-align: center; font-size: 0.72rem; letter-spacing: 0.04em; color: var(--muted); opacity: 0.6; }
 @media print { .brand-top, .credit { display: none; } }
+
+/* 7.16: the class goal, the badge showcase, the voyager card, word duels */
+.goal { border-left: 3px solid var(--cyan); }
+.goal.done { border-left-color: var(--gold); box-shadow: 0 0 0 1px rgba(255, 210, 63, 0.4), 0 0 26px rgba(255, 210, 63, 0.18); }
+.goal h2 { margin: 4px 0 10px; }
+.goal-track { position: relative; height: 26px; margin: 6px 26px 4px 0; border-radius: 999px; background: rgba(127, 140, 220, 0.2); }
+.goal-track i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), var(--violet) 60%, var(--pink)); }
+.goal.done .goal-track i { background: linear-gradient(90deg, #ffb52e, #ffe9a8); }
+.goal-ship { position: absolute; top: 50%; transform: translate(-50%, -50%) rotate(45deg); font-size: 1.35rem; }
+.goal-flag { position: absolute; right: -26px; top: 50%; transform: translateY(-50%); font-size: 1.2rem; }
+.goal-num { font-family: var(--font-display); font-weight: 700; font-size: 1.2rem; color: var(--cyan); margin: 6px 0 2px; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin-top: 10px; }
+.badge { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--sunken); color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
+.badge canvas { width: 56px; height: 56px; image-rendering: pixelated; }
+.badge b { font-size: 0.85rem; line-height: 1.15; }
+.badge small { font-size: 0.72rem; color: var(--muted); }
+.badge.got { border-color: rgba(255, 210, 63, 0.55); background: linear-gradient(180deg, rgba(255, 210, 63, 0.12), var(--sunken)); }
+.badge.off { opacity: 0.6; }
+.vcard-cv { display: block; width: 100%; max-width: 360px; height: auto; margin: 10px auto; border-radius: 18px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); }
+.vcard .acts { justify-content: center; }
+.duel-card { border-left: 3px solid var(--pink); }
+.duel-card h2 { margin: 4px 0 6px; }
+.duel-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.duel-res { font-family: var(--font-display); font-weight: 700; font-size: 1.6rem; color: var(--gold); margin: 6px 0; }
+.friends .chip:disabled { opacity: 0.5; cursor: default; }

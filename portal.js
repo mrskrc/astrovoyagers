@@ -8,7 +8,7 @@
    Nothing about the voyagers is in this website's files. */
 (() => {
   'use strict';
-  const P = self.CQPortalKit, D = self.CQShopData, A = self.CQShopArt, C = self.CQCreatures;
+  const P = self.CQPortalKit, D = self.CQShopData, A = self.CQShopArt, C = self.CQCreatures, BD = self.CQBadges || [];
   const $ = id => document.getElementById(id);
   function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
   const LS = {
@@ -164,6 +164,16 @@
     const gseen = +LS.get('gseen') || 0, fresh = (rec.gifts || []).filter(g => g[2] > gseen);
     fresh.forEach(g => { const it = D.byId.get(g[0]); if (it) out.push('🎁 A gift from ' + (g[1] || 'a friend') + ': ' + it.name + '!'); });
     if (fresh.length) LS.set('gseen', Math.max(...fresh.map(g => g[2])));
+    // 7.16: a new challenge, a duel that ended
+    const dseen = new Set(LS.get('dseen') || []);
+    (rec.duels || []).map(duelOf).forEach(d => {
+      const done = d.mine >= 0 && d.theirs >= 0, key = d.id + (done ? ':end' : ':new');
+      if (dseen.has(key)) return;
+      dseen.add(key);
+      if (done && d.role === 'a') out.push('⚔ ' + d.fn + ' played your duel: you ' + d.mine + ' – ' + d.theirs + ' ' + d.fn + (d.w === 'me' ? '. You won!' : d.w === 'them' ? '.' : '. A draw!'));
+      else if (!done && d.role === 'b' && d.mine < 0) out.push('⚔ ' + d.fn + ' challenged you to a word duel!');
+    });
+    LS.set('dseen', [...dseen].slice(-100));
     LS.set('shown', [...shown].slice(-200));
     if (out.length) toast(out.join(' '), 7000);
   }
@@ -233,7 +243,7 @@
     const page = $('page');
     if (tab === 'practice' && quiz) { if (quiz.hold && quiz.hold.isConnected) return; return renderQuiz(); } // the round in progress keeps its place
     page.textContent = '';
-    ({ home: pageHome, practice: pagePractice, speak: pageSpeak, homework: pageHomework, bazaar: pageBazaar, mine: pageMine, parent: pageParent })[tab](page, v);
+    ({ home: pageHome, practice: pagePractice, speak: pageSpeak, homework: pageHomework, bazaar: pageBazaar, mine: pageMine, parent: pageParent, duel: pageDuel })[tab](page, v);
     if ($('sheet').open) renderSheet();
   }
 
@@ -339,7 +349,9 @@
     hw.append(el('p', 'eyebrow', 'Homework'), el('b', '', hwOpen.length ? plural(hwOpen.length, 'task') + ' open' : 'All done'));
     if (hwOpen[0]) hw.append(el('span', '', hwOpen[0].title + ' · due ' + niceDay(hwOpen[0].due)));
     cards.append(wk, hp, hw);
+    const gc = goalCard(); if (gc) page.appendChild(gc);
     page.appendChild(cards);
+    page.appendChild(duelCard(v));
     page.appendChild(wodCard());
     // news
     const news = el('article', 'panel');
@@ -347,7 +359,7 @@
     const ul = el('ul', 'list');
     v.pend.slice(-6).reverse().forEach(e => {
       const it = e.item && D.byId.get(e.item), li = el('li');
-      const what = e.kind === 'prac' ? 'Practice: ' + e.right + '/' + e.n + ' right' : e.kind === 'buy' && it ? 'Bought ' + it.name : e.kind === 'equip' ? 'Changed what you wear' : e.kind === 'name' ? 'A new name for your ship' : e.kind === 'chest' ? coins(e.n) + ' for the squad chest' : e.kind === 'gift' && it ? 'A gift: ' + it.name : e.kind === 'hi' ? 'Hello from this device' : e.kind === 'wish' && it ? (e.on ? 'Wishlist: ' : 'Off the wishlist: ') + it.name : 'A request';
+      const what = e.kind === 'prac' ? 'Practice: ' + e.right + '/' + e.n + ' right' : e.kind === 'buy' && it ? 'Bought ' + it.name : e.kind === 'equip' ? 'Changed what you wear' : e.kind === 'name' ? 'A new name for your ship' : e.kind === 'chest' ? coins(e.n) + ' for the squad chest' : e.kind === 'gift' && it ? 'A gift: ' + it.name : e.kind === 'duel' ? 'A word duel for ' + (e.fn || 'a friend') : e.kind === 'duelAns' ? 'Your duel answer to ' + (e.fn || 'a friend') : e.kind === 'hi' ? 'Hello from this device' : e.kind === 'wish' && it ? (e.on ? 'Wishlist: ' : 'Off the wishlist: ') + it.name : 'A request';
       li.append(el('span', 'tag wait', 'On its way'), el('span', '', what));
       ul.appendChild(li);
     });
@@ -574,7 +586,7 @@
   function pagePractice(page, v) {
     const box = el('article', 'panel');
     box.append(el('h2', '', 'Practice'), el('p', 'muted', 'Choose a game. 1 XP for each right answer, up to 10 XP a day (' + Math.max(0, v.homeMax - v.homeUsed) + ' XP left today).'));
-    page.appendChild(box);
+    page.append(box, duelCard(v));
     const wait = el('p', 'muted'); wait.innerHTML = '<span class="spin"></span> Loading the questions…';
     box.appendChild(wait);
     loadBooks().then(() => {
@@ -748,7 +760,7 @@
     const q = quiz.qs[quiz.at];
     const top = el('div', 'q-top'), dots = el('div', 'dots'), at = quiz.marks.length;
     for (let i = 0; i < quiz.total; i++) dots.appendChild(el('i', i < at ? (quiz.marks[i] ? 'r' : 'w') : i === at ? 'now' : ''));
-    top.append(el('span', '', (quiz.game === 'mistakes' ? 'My mistakes · ' : '') + (q.t === 'o' ? 'Build the sentence' : q.kind) + ' · ' + (quiz.at + 1) + '/' + quiz.qs.length), dots);
+    top.append(el('span', '', (quiz.game === 'mistakes' ? 'My mistakes · ' : quiz.duel ? '⚔ Duel with ' + quiz.duel.fn + ' · ' : '') + (q.t === 'o' ? 'Build the sentence' : q.kind) + ' · ' + (quiz.at + 1) + '/' + quiz.qs.length), dots);
     box.appendChild(top);
     box.appendChild(el('p', 'eyebrow', q.ask));
     if (q.t === 'mem') return renderMemory(box, q);
@@ -925,6 +937,7 @@
     box.className = 'panel result';
     box.append(el('p', 'eyebrow', 'Your score'), el('b', 'big', right + ' / ' + n));
     box.append(el('p', '', right === n ? 'Perfect! You are a star!' : right >= n * 0.7 ? 'Great work!' : 'Good try! Practise again to get better.'));
+    if (quiz.duel) return endDuel(box, right, n, xp);
     if (!quiz.sent) {
       // (send() draws the page again, so the round is marked as sent first)
       quiz.sent = true; quiz.xp = xp; stopSay();
@@ -936,6 +949,248 @@
     const row = el('div', 'acts'), mis = quiz.game === 'mistakes', more = !mis || misLive().length > 0;
     if (more) row.appendChild(btnOf(mis ? 'More of my mistakes' : 'Play again', 'btn btn-gold', () => { const g = quiz.game; quiz = null; startQuiz(g === 'mistakes' ? 'mistakes' : ''); }));
     row.appendChild(btnOf(mis ? 'Back to Practice' : 'Choose another game', 'btn', () => { quiz = null; render(); }));
+    box.appendChild(row);
+  }
+
+  // ---------- 7.16: the class goal of the week (set on the board) ----------
+  function goalCard() {
+    const g = cls && cls.goal;
+    if (!g) return null;
+    const unit = g.m === 'books' ? 'books' : 'XP', done = g.have >= g.target, pct = Math.min(100, Math.round(100 * g.have / Math.max(1, g.target)));
+    const box = el('article', 'panel goal' + (done ? ' done' : '')); box.id = 'goalCard';
+    box.append(el('p', 'eyebrow', 'Class goal · ' + (cls.c || '') + ' · this week'), el('h2', '', done ? 'Your class did it!' : (g.target - g.have) + ' ' + unit + ' to go'));
+    const tr = el('div', 'goal-track'), f = el('i'), sh = el('span', 'goal-ship', '🚀');
+    f.style.width = pct + '%'; sh.style.left = pct + '%';
+    tr.append(f, sh, el('span', 'goal-flag', '🏁'));
+    box.append(tr, el('p', 'goal-num', g.have + ' / ' + g.target + ' ' + unit));
+    box.appendChild(el('p', 'muted small', (g.m === 'books' ? 'Every book you read on BookR Next helps your class.' : 'Every XP you earn, in class and at home, helps your class.') +
+      (g.reward ? (g.paid ? ' Everyone got +' + g.reward + ' XP!' : ' When the class reaches it, everyone gets +' + g.reward + ' XP.') : '')));
+    return box;
+  }
+
+  // ---------- 7.16: the badge showcase ----------
+  function badgePanel(v) {
+    const box = el('article', 'panel'), got = new Set(v.badges || []), bd = v.bd || {};
+    box.id = 'badgeShow';
+    box.append(el('h2', '', 'My badges'), el('p', 'muted', got.size + ' of ' + BD.length + ' badges. Tap a badge to see how to win it.'));
+    const g = el('div', 'badges');
+    const list = BD.slice().sort((a, b) => (got.has(b.key) ? 1 : 0) - (got.has(a.key) ? 1 : 0) || (bd[b.key] || 0) - (bd[a.key] || 0));
+    list.forEach(b => {
+      const has = got.has(b.key), d = el('button', 'badge' + (has ? ' got' : ' off')), m = el('canvas', 'px');
+      d.type = 'button';
+      C.medal(m, b.icon, has ? b.color : '#5b6385');
+      const when = has && bd[b.key] ? new Date(bd[b.key]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+      d.append(m, el('b', '', b.name), el('small', '', has ? (when ? 'Won on ' + when : 'Won!') : b.key === 'duel5' ? 'Duel wins: ' + Math.min(5, v.dw || 0) + ' / 5' : 'Locked'));
+      d.addEventListener('click', () => toast(b.name + ': ' + b.desc + (has ? ' ✓' : '.'), 5000));
+      g.appendChild(d);
+    });
+    box.appendChild(g);
+    return box;
+  }
+
+  // ---------- 7.16: the voyager card (a picture to keep or share) ----------
+  function cardPanel(v) {
+    const box = el('article', 'panel vcard'); box.id = 'cardPanel';
+    box.append(el('h2', '', 'My voyager card'), el('p', 'muted', 'Your creature, level and badges on one card. Save it as a picture or share it.'));
+    const cv = el('canvas', 'vcard-cv'); cv.id = 'vcard'; cv.width = 600; cv.height = 840;
+    box.appendChild(cv);
+    const row = el('div', 'acts');
+    row.appendChild(btnOf('⬇ Save the picture', 'btn btn-gold', () => saveCard(cv)));
+    if (navigator.canShare) row.appendChild(btnOf('Share', 'btn btn-cyan', () => shareCard(cv)));
+    box.appendChild(row);
+    drawCard(cv, v);
+    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('700 40px "Exo 2"'), document.fonts.load('700 20px Figtree')]).then(() => { if (cv.isConnected) drawCard(cv, v); }).catch(() => {});
+    return box;
+  }
+  function drawCard(cv, v) {
+    const g = cv.getContext('2d'), W2 = cv.width, H2 = cv.height;
+    const fr = D.byId.get(v.eq.frame), c1 = fr ? fr.art.c1 : '#7ff0ff', c2 = fr ? fr.art.c2 : '#b18cff';
+    const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    g.clearRect(0, 0, W2, H2);
+    // frame and sky
+    const bg = g.createLinearGradient(0, 0, W2, H2); bg.addColorStop(0, c1); bg.addColorStop(1, c2);
+    rr(0, 0, W2, H2, 36); g.fillStyle = bg; g.fill();
+    const sky = g.createLinearGradient(0, 0, 0, H2); sky.addColorStop(0, '#0b1240'); sky.addColorStop(0.6, '#1a0f4a'); sky.addColorStop(1, '#060a1c');
+    rr(14, 14, W2 - 28, H2 - 28, 26); g.fillStyle = sky; g.fill();
+    let seed = 0; String(v.sid || v.n).split('').forEach(ch => { seed = (seed * 31 + ch.charCodeAt(0)) >>> 0; });
+    const rnd2 = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
+    for (let i = 0; i < 70; i++) { g.globalAlpha = 0.3 + rnd2() * 0.7; g.fillStyle = '#ffffff'; const s = rnd2() < 0.15 ? 3 : 2; g.fillRect(20 + rnd2() * (W2 - 40), 20 + rnd2() * (H2 - 40), s, s); }
+    g.globalAlpha = 1;
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.fillStyle = '#7ff0ff'; g.font = '700 30px "Exo 2", sans-serif'; g.fillText('ASTROVOYAGERS', W2 / 2, 66);
+    g.fillStyle = 'rgba(238,242,255,0.7)'; g.font = '700 16px Figtree, sans-serif'; g.fillText('VOYAGER CARD · ' + String(v.c || '').toUpperCase(), W2 / 2, 92);
+    // the creature in a glow
+    const glow = g.createRadialGradient(W2 / 2, 290, 20, W2 / 2, 290, 190); glow.addColorStop(0, 'rgba(127,240,255,0.45)'); glow.addColorStop(1, 'rgba(127,240,255,0)');
+    g.fillStyle = glow; g.fillRect(0, 100, W2, 380);
+    const art = document.createElement('canvas');
+    try { A.dressed(art, v.cr, v.st || 1, v.eq, { hat: v.hat, t: 0 }); } catch (e) { /* no creature yet */ }
+    if (art.width > 1) { const k = Math.floor(Math.min(330 / art.width, 330 / art.height)); g.imageSmoothingEnabled = false; g.drawImage(art, (W2 - art.width * k) / 2, 455 - art.height * k, art.width * k, art.height * k); }
+    // name, title, level
+    g.fillStyle = '#ffffff'; g.font = '700 46px "Exo 2", sans-serif';
+    let name = String(v.n || ''); while (g.measureText(name).width > W2 - 80 && name.length > 3) name = name.slice(0, -1);
+    g.fillText(name, W2 / 2, 520);
+    const ti = D.byId.get(v.eq.title) || D.byId.get(D.STARTER.title);
+    if (ti) { g.font = '700 20px Figtree, sans-serif'; const t = ti.art.text, w = g.measureText(t).width + 34; rr((W2 - w) / 2, 536, w, 34, 17); g.fillStyle = 'rgba(255,217,106,0.18)'; g.fill(); g.fillStyle = '#ffd96a'; g.fillText(t, W2 / 2, 560); }
+    g.fillStyle = '#eef2ff'; g.font = '700 24px "Exo 2", sans-serif'; g.fillText('LEVEL ' + v.lv, W2 / 2, 612);
+    rr(90, 624, W2 - 180, 16, 8); g.fillStyle = 'rgba(255,255,255,0.12)'; g.fill();
+    const pw = Math.max(16, (W2 - 180) * Math.min(1, v.into / Math.max(1, v.need)));
+    const lg = g.createLinearGradient(90, 0, 90 + pw, 0); lg.addColorStop(0, '#7ff0ff'); lg.addColorStop(1, '#ff7ad9');
+    rr(90, 624, pw, 16, 8); g.fillStyle = lg; g.fill();
+    // four numbers
+    const facts = [[String(v.xp), 'XP'], [String((v.badges || []).length), 'badges'], [String(v.books || 0), 'books'], [String(v.dw || 0), 'duel wins']];
+    facts.forEach(([n, l], i) => {
+      const x = 75 + i * 150;
+      g.fillStyle = '#ffffff'; g.font = '700 30px "Exo 2", sans-serif'; g.fillText(n, x, 690);
+      g.fillStyle = 'rgba(238,242,255,0.65)'; g.font = '700 15px Figtree, sans-serif'; g.fillText(l.toUpperCase(), x, 712);
+    });
+    // the newest badges
+    const bd = v.bd || {}, mine = BD.filter(b => (v.badges || []).includes(b.key)).sort((a, b) => (bd[b.key] || 0) - (bd[a.key] || 0)).slice(0, 7);
+    const m = document.createElement('canvas'), sz = 52, x0 = (W2 - mine.length * (sz + 10) + 10) / 2;
+    mine.forEach((b, i) => { C.medal(m, b.icon, b.color); g.imageSmoothingEnabled = false; g.drawImage(m, x0 + i * (sz + 10), 732, sz, sz); });
+    g.fillStyle = 'rgba(238,242,255,0.75)'; g.font = '700 16px Figtree, sans-serif';
+    const ship = D.shipName ? D.shipName(v.eq) : '';
+    g.fillText(ship ? 'Ship: ' + ship : 'Every word is a star ✦', W2 / 2, mine.length ? 808 : 770);
+  }
+  function cardBlob(cv) { return new Promise(res => cv.toBlob(b => res(b), 'image/png')); }
+  async function saveCard(cv) {
+    const b = await cardBlob(cv);
+    if (!b) return toast('Could not make the picture.');
+    const a = el('a'); a.href = URL.createObjectURL(b); a.download = 'voyager-card.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+  async function shareCard(cv) {
+    const b = await cardBlob(cv);
+    const f = b && new File([b], 'voyager-card.png', { type: 'image/png' });
+    try {
+      if (f && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: 'My voyager card' });
+      else saveCard(cv);
+    } catch (e) { /* the voyager closed the share sheet */ }
+  }
+
+  // ---------- 7.16: word duels ----------
+  // A voyager plays 10 questions and challenges a friend from the class; the friend plays the same 10
+  // (the same seed). The board keeps the duel and the score. The right answers also count as practice.
+  const duelOf = d => ({ id: d[0], role: d[1], fn: d[2], fid: d[3], seed: d[4], units: d[5], n: d[6], mine: d[7], theirs: d[8], w: d[9], t: d[10] });
+  const duelsOf = v => (v.duels || []).map(duelOf);
+  function duelsWaiting(v) {
+    const sentAns = new Set(v.pend.filter(e => e.kind === 'duelAns').map(e => e.did));
+    return duelsOf(v).filter(d => d.role === 'b' && d.mine < 0 && !sentAns.has(d.id));
+  }
+  function duelCard(v) {
+    const wait = duelsWaiting(v), box = el('article', 'panel duel-card'); box.id = 'duelCard';
+    box.append(el('p', 'eyebrow', '⚔ Word duel'));
+    if (wait.length) {
+      const d = wait[0];
+      box.append(el('h2', '', d.fn + ' challenged you!'), el('p', '', d.fn + ' got ' + d.theirs + ' / ' + d.n + '. Can you beat that?'));
+      const b = btnOf('Accept the duel', 'btn btn-gold', () => playDuel(d)); b.id = 'duelAccept';
+      box.appendChild(b);
+    } else {
+      box.append(el('h2', '', 'Challenge a friend'), el('p', 'muted', 'Ten questions. Your friend gets the same ten. Who knows more?'));
+      box.appendChild(btnOf('Pick a friend', 'btn btn-cyan', () => { tab = 'duel'; render(); window.scrollTo(0, 0); }));
+    }
+    return box;
+  }
+  let duelPick = { to: '', units: '' };
+  function pageDuel(page, v) {
+    const head = el('article', 'panel');
+    head.append(el('h2', '', '⚔ Word duels'), el('p', 'muted', 'Play ten questions, then your friend plays the same ten. Win 5 duels for the Duel Champion badge (' + Math.min(5, v.dw || 0) + ' / 5).'));
+    page.appendChild(head);
+    const all = duelsOf(v), wait = duelsWaiting(v);
+    if (wait.length) {
+      const box = el('article', 'panel'); box.appendChild(el('h2', '', 'Waiting for you'));
+      wait.forEach(d => {
+        const row = el('div', 'duel-row'); row.append(el('span', '', d.fn + ' · ' + d.theirs + ' / ' + d.n));
+        const b = btnOf('Play', 'btn btn-gold', () => playDuel(d)); b.dataset.duel = d.id; row.appendChild(b);
+        box.appendChild(row);
+      });
+      page.appendChild(box);
+    }
+    // a new duel
+    const fleet = ((cls && cls.fleet) || []).filter(f => f.id !== rec.sid);
+    const nb = el('article', 'panel'); nb.appendChild(el('h2', '', 'New duel'));
+    if (!fleet.length) nb.appendChild(el('p', 'empty', 'Your class list is not here yet. Try again later.'));
+    else {
+      const busy = new Set(all.filter(d => d.role === 'a' && d.theirs < 0).map(d => d.fid).concat(v.pend.filter(e => e.kind === 'duel').map(e => e.to)));
+      nb.appendChild(el('p', 'eyebrow', 'Choose a friend'));
+      const fc = el('div', 'chips friends');
+      fleet.forEach(f => {
+        const b = el('button', 'chip', f.n + (busy.has(f.id) ? ' ⏳' : '')); b.type = 'button'; b.dataset.friend = f.id;
+        b.disabled = busy.has(f.id);
+        b.setAttribute('aria-pressed', String(duelPick.to === f.id));
+        b.addEventListener('click', () => { duelPick.to = f.id; render(); });
+        fc.appendChild(b);
+      });
+      nb.appendChild(fc);
+      const wt = el('p', 'muted'); wt.innerHTML = '<span class="spin"></span> Loading the units…'; nb.appendChild(wt);
+      loadBooks().then(() => {
+        if (!nb.isConnected) return;
+        wt.remove();
+        const B = self.CQBook, units = B.parseList((cls && cls.units) || []).map(p => p.ref);
+        const study = cls && cls.study && B.parse(cls.study) ? cls.study : units[units.length - 1] || B.first();
+        if (!duelPick.units || !B.parseList(duelPick.units).length) duelPick.units = study;
+        nb.appendChild(el('p', 'eyebrow', 'Unit'));
+        const uc = el('div', 'chips');
+        const opts = [[study, 'This week: ' + B.unitName(study)]];
+        units.filter(r => r !== study).slice(-5).forEach(r => opts.push([r, B.unitName(r)]));
+        opts.forEach(([r, label]) => { const b = el('button', 'chip', label); b.type = 'button'; b.setAttribute('aria-pressed', String(duelPick.units === r)); b.addEventListener('click', () => { duelPick.units = r; render(); }); uc.appendChild(b); });
+        nb.appendChild(uc);
+        const go = btnOf('Start the duel', 'btn btn-gold', () => {
+          const f = fleet.find(x => x.id === duelPick.to);
+          if (!f || busy.has(f.id)) { toast('Choose a friend first.'); return; }
+          playDuel({ role: 'a', fid: f.id, fn: f.n, seed: 1 + Math.floor(Math.random() * 2147483000), units: duelPick.units, n: 10 });
+        });
+        go.id = 'duelGo'; go.style.marginTop = '14px';
+        nb.appendChild(go);
+      }).catch(e => { wt.textContent = e.message; });
+    }
+    page.appendChild(nb);
+    // results and duels on their way
+    const res = el('article', 'panel'); res.appendChild(el('h2', '', 'My duels'));
+    const ul = el('ul', 'list');
+    v.pend.filter(e => e.kind === 'duel' || e.kind === 'duelAns').forEach(e => { const li = el('li'); li.append(el('span', 'tag wait', 'On its way'), el('span', '', (e.kind === 'duel' ? 'You challenged ' + (e.fn || 'a friend') : 'Your answer to ' + (e.fn || 'a friend')) + ' · ' + e.right + ' / ' + e.n)); ul.appendChild(li); });
+    all.slice().reverse().forEach(d => {
+      const li = el('li');
+      if (d.mine >= 0 && d.theirs >= 0) {
+        const tag = d.w === 'me' ? ['ok', 'You won'] : d.w === 'them' ? ['bad', d.fn + ' won'] : ['wait', 'A draw'];
+        li.append(el('span', 'tag ' + tag[0], tag[1]), el('span', '', 'You ' + d.mine + ' – ' + d.theirs + ' ' + d.fn));
+      } else if (d.role === 'a') li.append(el('span', 'tag wait', 'Waiting'), el('span', '', 'You ' + d.mine + ' / ' + d.n + ' · waiting for ' + d.fn));
+      else return;
+      ul.appendChild(li);
+    });
+    if (!ul.childElementCount) res.appendChild(el('p', 'empty', 'No duels yet. Challenge a friend!'));
+    else res.appendChild(ul);
+    page.appendChild(res);
+  }
+  async function playDuel(d) {
+    try { await loadBooks(); } catch (e) { toast(e.message); return; }
+    const B = self.CQBook;
+    const qs = B.withSeed(d.seed, () => {
+      let pool = B.poolList(d.units, 'mix', true);
+      return B.shuffle(pool).slice(0, d.n || 10).map(x => B.question(x.p.unit, x.i, x.p.ref)).filter(Boolean);
+    });
+    if (!qs.length) { toast('No questions for this unit.'); return; }
+    tab = 'practice';
+    quiz = { game: 'duel', duel: d, qs, at: 0, marks: [], total: qs.reduce((a, q) => a + (q.marks || 1), 0), picked: null, started: Date.now(), units: d.units, story: null, added: 0, fixed: 0 };
+    stopSay(); render(); window.scrollTo(0, 0);
+  }
+  // the end of a duel round: the duel request, and the right answers as practice
+  function endDuel(box, right, n, xp) {
+    const d = quiz.duel;
+    if (!quiz.sent) {
+      quiz.sent = true; quiz.xp = xp; stopSay();
+      const e = d.role === 'a' ? { kind: 'duel', did: P.rid(12), to: d.fid, fn: d.fn, seed: d.seed, units: d.units, n, right } : { kind: 'duelAns', did: d.id, fn: d.fn, n, right };
+      send(e).then(ok => { if (ok && xp > 0) send({ kind: 'prac', n, right, units: quiz.units, ms: Date.now() - quiz.started, game: 'duel' }); });
+      return;
+    }
+    if (d.role === 'a') box.append(el('p', '', 'Your challenge is on its way to ' + d.fn + '. When ' + d.fn + ' plays, you will see who won.'));
+    else {
+      const t = d.theirs, w = right > t ? 'You win! 🏆' : right < t ? d.fn + ' wins this time.' : 'A draw!';
+      box.append(el('p', 'duel-res', 'You ' + right + ' – ' + t + ' ' + d.fn), el('p', '', w));
+    }
+    if (xp > 0) box.append(el('p', 'muted', '+' + xp + ' XP for practice is on the way to your class.'));
+    const row = el('div', 'acts');
+    row.appendChild(btnOf('Back to duels', 'btn btn-gold', () => { quiz = null; tab = 'duel'; render(); window.scrollTo(0, 0); }));
     box.appendChild(row);
   }
 
@@ -1118,7 +1373,7 @@
     if (!wl.length) wish.appendChild(el('p', 'empty', 'Tap ♡ on an item in the Bazaar to add it here.'));
     else { const g = el('div', 'grid'); wl.forEach(it => g.appendChild(tile(v, it))); wish.appendChild(g); }
     const cardsGrid = el('div', 'cards'); cardsGrid.append(ship, cards);
-    page.append(cardsGrid);
+    page.append(cardPanel(v), badgePanel(v), cardsGrid);
     if (v.team) {
       const ch = el('article', 'panel chest'); ch.style.setProperty('--tc', v.team.col);
       ch.appendChild(el('h2', '', 'Squad chest · ' + v.team.n));
@@ -1178,13 +1433,17 @@
       home: { d: todayKey(), x: 0, max: 10 }, speak: { d: todayKey(), x: 0, max: 10 }, done: [],
       gifts: mine[0] ? [[mine[0], 'Ada', Date.now() - 86400000]] : [], gleft: 1,
       team: { n: 'Comets', col: '#7ff0ff', fill: 110, goal: 150, opened: 1, stars: 2 },
-      par: { weeks: [40, 55, 30, 35], hd: 3, hp: 18, hs: 9, picks: 4 }, sid: 'demo', ck: null, cid: 'demo', at: Date.now()
+      par: { weeks: [40, 55, 30, 35], hd: 3, hp: 18, hs: 9, picks: 4 }, sid: 'demo', ck: null, cid: 'demo', at: Date.now(),
+      bd: { hatched: Date.now() - 20 * 86400000, first: Date.now() - 19 * 86400000, answers25: Date.now() - 5 * 86400000 }, dw: 2,
+      duels: [['dz1', 'b', 'Ada', 'f0', 4040, 'h1/u1', 10, -1, 7, '', Date.now() - 3600000], ['dz0', 'a', 'Leo', 'f1', 77, 'h1/u1', 10, 8, 6, 'me', Date.now() - 2 * 86400000]]
     };
+    rec.badges = Object.keys(rec.bd);
     cls = {
       v: 1, c: 'Demo', units: ['meb5/t1', 'h1/u1', 'h1/u2', 'h2/u1', 'df1/u1'], study: 'h1/u1',
       hw: [{ id: 'd1', title: 'Workbook page 24', note: 'Exercises 1, 2 and 3', due: day(2), set: day(-1), checked: false }, { id: 'd0', title: 'Learn the words of Unit 1', note: '', due: day(-3), set: day(-6), checked: true }],
       fleet: [{ id: 'demo', n: 'Teacher', eq: {}, own: mine.length }].concat(['Ada', 'Leo', 'Mia', 'Sam', 'Zoe'].map((n, k) => ({ id: 'f' + k, n, eq: ship(k + 1), own: 4 + k * 3 }))),
-      shop: { on: true, perXp: 1, perBook: 20, talk: true }, max: 10
+      shop: { on: true, perXp: 1, perBook: 20, talk: true }, max: 10,
+      goal: { m: 'xp', target: 600, have: 415, reward: 5, paid: false }
     };
     const bar = el('div', 'demo-bar');
     bar.append(el('b', '', 'Teacher demo'), el('span', '', 'A made-up voyager on this device. Nothing is saved and nothing goes to a class.'));
@@ -1216,6 +1475,16 @@
       const n = Math.min(e.n || 0, rec.dust); rec.dust -= n; rec.team.fill += n;
       if (rec.team.fill >= rec.team.goal) { rec.team.fill -= rec.team.goal; rec.team.opened++; gain(10); toast('The squad chest is full! +10 XP for everyone in the squad.', 6000); }
     } else if (e.kind === 'gift' && it) { rec.dust -= priceOf(rec, it); rec.gleft = 0; }
+    else if (e.kind === 'duel') {
+      // the demo friend answers at once
+      const f = cls.fleet.find(x => x.id === e.to), sb = Math.max(0, Math.min(e.n, e.right + (Math.random() < 0.5 ? -1 : 1)));
+      const w = e.right > sb ? 'me' : e.right < sb ? 'them' : '=';
+      rec.duels.push([e.did, 'a', f ? f.n : 'Friend', e.to, e.seed, e.units, e.n, e.right, sb, w, Date.now()]);
+      if (w === 'me') rec.dw++;
+    } else if (e.kind === 'duelAns') {
+      const d = rec.duels.find(x => x[0] === e.did);
+      if (d) { d[7] = e.right; d[9] = e.right > d[8] ? 'me' : e.right < d[8] ? 'them' : '='; if (d[9] === 'me') rec.dw++; }
+    }
     rec.done = (rec.done || []).concat([[e.id, ok, why, x, it && (e.kind === 'buy') ? it.id : '']]).slice(-40);
     rec.at = Date.now();
   }

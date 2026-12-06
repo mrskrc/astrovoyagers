@@ -48,7 +48,15 @@
     return L.length + ' units · ' + bks.map(b => b.short).join(' + ');
   }
 
+  // 7.16: a word duel needs the same questions on two phones: withSeed() makes every shuffle follow a seed
+  let seeded = null;
+  function withSeed(seed, fn) {
+    let a = (Math.round(+seed) || 1) >>> 0;
+    seeded = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    try { return fn(); } finally { seeded = null; }
+  }
   function rnd(n) {
+    if (seeded) return Math.floor(seeded() * n);
     try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; } catch (e) { return Math.floor(Math.random() * n); }
   }
   function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -194,5 +202,5 @@
     return { word: q[2], sentence: q[1].replace('___', q[2]), book: p.book, unit: p.unit, ref: p.ref };
   }
 
-  root.CQBook = { GAMES, gameRound, KINDS, CHOICE, books, book, parse, parseList, join, ref, first, unitName, unitShort, question, pool, poolList, counts, round, wordOfDay, shuffle };
+  root.CQBook = { GAMES, gameRound, KINDS, CHOICE, books, book, parse, parseList, join, ref, first, unitName, unitShort, question, pool, poolList, counts, round, wordOfDay, shuffle, withSeed };
 })(typeof self !== 'undefined' ? self : globalThis);
